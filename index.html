@@ -363,6 +363,13 @@
     }
     @media(max-width:340px){.navlinks{gap:5px}.brand svg{width:22px;height:22px}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+    #certificatePreview{margin:18px 0 0}
+    #certificatePreview[hidden]{display:none}
+    #certificatePreview img{display:block;width:100%;height:auto;border:2px solid #151515}
+    #certificatePreview figcaption{font-size:.72rem;margin-top:6px}
+    .report-actions .btn{flex:1 1 auto;min-height:48px;padding:10px 14px;font-size:.95rem}
+    @media(max-width:760px){.report-actions .btn{width:auto;flex:1 1 calc(50% - 7px)}.report-actions #shareBtn{flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -515,10 +522,12 @@
         <p class="result-text" id="resultText">You're either unusually disciplined or the form just got here before your self-awareness did.</p>
         <div class="stamp mono">CERTIFIED BY DEGENS</div>
         <div class="report-actions">
-          <button class="btn" id="shareBtn" type="button" disabled>Share report</button>
-          <button class="btn" id="saveBtn" type="button" disabled>Save meme</button>
+          <button class="btn green" id="shareBtn" type="button" disabled>Share certificate</button>
+          <button class="btn" id="postXBtn" type="button" disabled>Post on X ↗</button>
+          <button class="btn" id="saveBtn" type="button" disabled>Save image</button>
         </div>
-        <div class="report-status mono" id="statusText"></div>
+        <div class="report-status mono" id="statusText" role="status" aria-live="polite"></div>
+        <figure id="certificatePreview" hidden><img id="certificateImage" alt="Your personalized Bio-Stupidity certificate with Patient Zero"><figcaption class="mono">Exhibit B / your official trench damage</figcaption></figure>
         <small>Our doctors got rugged too.</small>
       </aside>
     </div>
@@ -634,202 +643,116 @@
   const saveBtn = document.getElementById("saveBtn");
 
   let current = null;
-
-  function getCount() {
-    return symptomsWrap.querySelectorAll("input:checked").length;
+  let certificate = null;
+  let previewURL = null;
+  let generation = 0;
+  const postXBtn = document.getElementById("postXBtn");
+  const preview = document.getElementById("certificatePreview");
+  const previewImage = document.getElementById("certificateImage");
+  const siteURL = "https://egoshiftlabs.github.io/Bio-stupidity/";
+  function getCount(){return symptomsWrap.querySelectorAll("input:checked").length;}
+  function lookupDiagnosis(count){return diagnoses.find(d=>count>=d.min&&count<=d.max);}
+  function paintMeter(count){[...meter.children].forEach((box,i)=>box.classList.toggle("on",i<count));}
+  function clearCertificate(){
+    certificate=null;
+    if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}
+    preview.hidden=true;previewImage.removeAttribute("src");
+    shareBtn.disabled=true;saveBtn.disabled=true;
   }
-
-  function lookupDiagnosis(count) {
-    return diagnoses.find(d => count >= d.min && count <= d.max);
+  function renderDefault(){
+    generation++;current=null;clearCertificate();
+    resultTitle.innerHTML="Awaiting<br>specimen";
+    severityLine.textContent="Select your symptoms and process the specimen.";
+    resultText.textContent="You're either unusually disciplined or the form just got here before your self-awareness did.";
+    paintMeter(0);statusText.textContent="";postXBtn.disabled=true;
   }
-
-  function paintMeter(count) {
-    [...meter.children].forEach((box, i) => {
-      box.classList.toggle("on", i < count);
-    });
-  }
-
-  function renderDefault() {
-    current = null;
-    resultTitle.innerHTML = "Awaiting<br>specimen";
-    severityLine.textContent = "Select your symptoms and process the specimen.";
-    resultText.textContent = "You're either unusually disciplined or the form just got here before your self-awareness did.";
-    paintMeter(0);
-    statusText.textContent = "";
-    shareBtn.disabled = true;
-    saveBtn.disabled = true;
-  }
-
-  symptomsWrap.addEventListener("change", renderDefault);
-
-  processBtn.addEventListener("click", () => {
-    const count = getCount();
-    const dx = lookupDiagnosis(count);
-    current = { count, ...dx };
-    resultTitle.innerHTML = dx.title.replace(" ", "<br>");
-    severityLine.textContent = dx.severity + " / " + count + " of 6 symptoms";
-    resultText.textContent = dx.text;
-    paintMeter(count);
-    statusText.textContent = "Specimen processed. The clinic has seen worse, but not by much.";
-    shareBtn.disabled = false;
-    saveBtn.disabled = false;
-    if (window.matchMedia("(max-width: 980px)").matches) {
-      document.querySelector(".report").scrollIntoView({behavior:"smooth", block:"start"});
-    }
+  symptomsWrap.addEventListener("change",renderDefault);
+  processBtn.addEventListener("click",async()=>{
+    const run=++generation;clearCertificate();
+    const count=getCount(),dx=lookupDiagnosis(count);
+    current={count,...dx};
+    resultTitle.textContent=dx.title;
+    severityLine.textContent=dx.severity+" / "+count+" of 6 symptoms";
+    resultText.textContent=dx.text;paintMeter(count);
+    postXBtn.disabled=false;
+    statusText.textContent="Preparing your certificate…";
+    if(window.matchMedia("(max-width:980px)").matches)document.querySelector(".report").scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
+    try{
+      const blob=await makeCertificate({...current});
+      if(run!==generation)return;
+      const filename="bio-stupidity-"+dx.title.toLowerCase().replace(/\s+/g,"-")+".png";
+      certificate={blob,filename};
+      previewURL=URL.createObjectURL(blob);previewImage.src=previewURL;preview.hidden=false;
+      shareBtn.disabled=false;saveBtn.disabled=false;
+      statusText.textContent="Certified. Send this to another cooked mf.";
+    }catch(e){if(run===generation)statusText.textContent="Certificate couldn't load. Process your specimen again, or post the text on X.";}
   });
-
-  async function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    ta.remove();
+  function caption(dx){return "the Department of Trench Medicine diagnosed me with "+dx.title.toUpperCase()+". "+dx.count+"/6 symptoms. 😭\n\nget diagnosed: "+siteURL;}
+  function openX(dx){
+    const url="https://x.com/intent/tweet?text="+encodeURIComponent(caption(dx));
+    const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";document.body.appendChild(a);a.click();a.remove();
   }
-
-  shareBtn.addEventListener("click", async () => {
-    if (!current) return;
-    const text = `Unofficial trench diagnosis: ${current.title}. ${current.text} / ${current.count} of 6 symptoms. BIO-STUPIDITY — ${location.href.split("#")[0]}#diagnosis`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ text });
-        statusText.textContent = "Share sheet opened.";
-      } else {
-        await copyText(text);
-        statusText.textContent = "Diagnosis copied to clipboard.";
-      }
-    } catch (e) {
-      if (e.name !== "AbortError") {
-        statusText.textContent = "Couldn't auto-share. Copy this instead: " + text;
-      }
-    }
-  });
-
-  function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
-    const words = text.split(" ");
-    let line = "";
-    for (const word of words) {
-      const test = line ? line + " " + word : word;
-      if (ctx.measureText(test).width > maxWidth && line) {
-        ctx.fillText(line, x, y);
-        y += lineHeight;
-        line = word;
-      } else {
-        line = test;
-      }
-    }
-    if (line) ctx.fillText(line, x, y);
-    return y + lineHeight;
+  postXBtn.addEventListener("click",()=>{if(!current)return;openX(current);statusText.textContent="X opens with your caption. Save the certificate first if you want to attach it manually.";});
+  function downloadCertificate(c){
+    const url=URL.createObjectURL(c.blob);const a=document.createElement("a");a.href=url;a.download=c.filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
-
-  saveBtn.addEventListener("click", async () => {
-    if (!current) return;
-    const snapshot = {...current};
-    const canvas = document.createElement("canvas");
-    canvas.width = 1080;
-    canvas.height = 1080;
-    const ctx = canvas.getContext("2d");
-    const mascotImg = document.querySelector(".mascot-card img");
-
-    ctx.fillStyle = "#f7f6f1";
-    ctx.fillRect(0, 0, 1080, 1080);
-
-    ctx.strokeStyle = "#cdd6df";
-    ctx.lineWidth = 2;
-    for (let y = 36; y < 1080; y += 42) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(1080, y);
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = "#d5646e";
-    ctx.beginPath();
-    ctx.moveTo(70, 0);
-    ctx.lineTo(70, 1080);
-    ctx.stroke();
-
-    ctx.fillStyle = "#141414";
-    ctx.font = "bold 34px monospace";
-    ctx.fillText("DEPARTMENT OF TRENCH MEDICINE", 90, 90, 650);
-
-    ctx.font = "900 112px Impact, sans-serif";
-    ctx.fillText("BIO-", 90, 195);
-    ctx.fillStyle = "#e5483d";
-    ctx.fillText("STUPIDITY", 90, 285, 640);
-
-    if (mascotImg && !mascotImg.complete) { try { await mascotImg.decode(); } catch {} }
-    if (mascotImg && mascotImg.naturalWidth > 0) {
-      ctx.fillStyle = "#fffdfa";
-      ctx.fillRect(760, 72, 240, 240);
-      ctx.strokeStyle = "#151515";
-      ctx.lineWidth = 6;
-      ctx.strokeRect(760, 72, 240, 240);
-      ctx.drawImage(mascotImg, 772, 84, 216, 216);
-    }
-
-    ctx.fillStyle = "#141414";
-    ctx.font = "900 80px Impact, sans-serif";
-    const title = snapshot.title.toUpperCase();
-    ctx.fillText(title, 90, 420, 900);
-
-    ctx.font = "bold 28px monospace";
-    ctx.fillText(snapshot.severity.toUpperCase(), 92, 462, 900);
-
-    let startX = 90;
-    for (let i = 0; i < 6; i++) {
-      ctx.fillStyle = i < snapshot.count ? (i < 2 ? "#a7df2c" : i < 4 ? "#f3cb49" : "#e5483d") : "#d7d3c8";
-      ctx.fillRect(startX, 500, 130, 28);
-      ctx.strokeStyle = "#222";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(startX, 500, 130, 28);
-      startX += 146;
-    }
-
-    ctx.fillStyle = "#141414";
-    ctx.font = "36px Arial";
-    let yy = wrapText(ctx, snapshot.text, 90, 600, 900, 43);
-
-    ctx.save();
-    ctx.translate(150, Math.min(yy + 22, 830));
-    ctx.rotate(-0.1);
-    ctx.strokeStyle = "#e5483d";
-    ctx.lineWidth = 6;
-    ctx.strokeRect(0, 0, 370, 74);
-    ctx.fillStyle = "#e5483d";
-    ctx.font = "900 30px monospace";
-    ctx.fillText("CERTIFIED BY DEGENS", 28, 47, 314);
-    ctx.restore();
-
-    ctx.fillStyle = "#55524c";
-    ctx.font = "bold 28px Arial";
-    ctx.fillText("We weren't born stupid. The trenches did this to us.", 90, 930);
-    ctx.font = "bold 24px monospace";
-    ctx.fillText("BIO-STUPIDITY / $STUPID", 90, 980);
-    ctx.fillText("egoshiftlabs.github.io/Bio-stupidity", 90, 1018);
-
-    canvas.toBlob(async blob => {
-      if (!blob) { statusText.textContent = "Export failed. Try again."; return; }
-      const filename = `bio-stupidity-${snapshot.title.toLowerCase().replace(/\s+/g, "-")}.png`;
-      const file = new File([blob], filename, {type:"image/png"});
-      try { if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:"Certified by Degens"}); statusText.textContent = "Meme shared."; return; } } catch(e) { if(e.name === "AbortError") return; }
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `bio-stupidity-${snapshot.title.toLowerCase().replace(/\s+/g, "-")}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
-      statusText.textContent = "Meme export started.";
-    }, "image/png");
+  saveBtn.addEventListener("click",()=>{if(!certificate)return;downloadCertificate(certificate);statusText.textContent="Image export started. On iPhone, you can also long-press the certificate to save it.";});
+  shareBtn.addEventListener("click",async()=>{
+    if(!current||!certificate)return;
+    const dx={...current},c=certificate;
+    try{
+      const file=new File([c.blob],c.filename,{type:"image/png"});
+      const payload={files:[file],text:caption(dx)};
+      if(navigator.share&&navigator.canShare&&navigator.canShare(payload)){
+        await navigator.share(payload);statusText.textContent="Share completed.";return;
+      }
+      if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+        await navigator.share({files:[file]});statusText.textContent="Image shared. Add the caption on X if needed.";return;
+      }
+    }catch(e){if(e.name==="AbortError")return;}
+    downloadCertificate(c);statusText.textContent="Your browser can't share files directly. Save this image, tap Post on X, then attach it.";
   });
-
+  function wrapText(ctx,text,x,y,maxWidth,lineHeight){
+    let line="";for(const word of text.split(" ")){
+      const next=line?line+" "+word:word;
+      if(ctx.measureText(next).width>maxWidth&&line){ctx.fillText(line,x,y);y+=lineHeight;line=word;}else line=next;
+    }if(line)ctx.fillText(line,x,y);return y+lineHeight;
+  }
+  async function makeCertificate(dx){
+    const canvas=document.createElement("canvas");canvas.width=1080;canvas.height=1080;
+    const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas unavailable");
+    const mascot=document.querySelector(".mascot-card img");
+    if(!mascot)throw Error("Missing Patient Zero");
+    if(!mascot.complete||!mascot.naturalWidth){
+      if(mascot.decode)await mascot.decode();
+      else await new Promise((resolve,reject)=>{mascot.addEventListener("load",resolve,{once:true});mascot.addEventListener("error",reject,{once:true});});
+    }
+    if(!mascot.naturalWidth)throw Error("Artwork unavailable");
+    ctx.fillStyle="#f7f6f1";ctx.fillRect(0,0,1080,1080);
+    ctx.strokeStyle="#cdd6df";ctx.lineWidth=2;for(let y=20;y<1080;y+=36){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(1080,y);ctx.stroke();}
+    ctx.strokeStyle="#d5646e";ctx.beginPath();ctx.moveTo(45,0);ctx.lineTo(45,1080);ctx.stroke();
+    ctx.strokeStyle="#151515";ctx.lineWidth=5;ctx.strokeRect(25,25,1030,1030);
+    ctx.fillStyle="#151515";ctx.font="bold 29px monospace";ctx.fillText("DEPARTMENT OF TRENCH MEDICINE",70,82,940);
+    ctx.font="900 70px Impact, Arial, sans-serif";ctx.fillText("BIO-STUPIDITY",70,166,940);
+    ctx.strokeStyle="#151515";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(70,185);ctx.lineTo(1010,185);ctx.stroke();
+    const frame=465;const scale=Math.min(frame/mascot.naturalWidth,frame/mascot.naturalHeight);
+    const w=mascot.naturalWidth*scale,h=mascot.naturalHeight*scale;
+    ctx.fillStyle="#fff";ctx.fillRect(68,210,485,485);
+    ctx.drawImage(mascot,78+(frame-w)/2,220+(frame-h)/2,w,h);
+    ctx.strokeStyle="#151515";ctx.strokeRect(68,210,485,485);
+    ctx.fillStyle="#625f57";ctx.font="bold 23px monospace";ctx.fillText("PATIENT ZERO",70,729);
+    ctx.fillStyle="#e5483d";ctx.font="bold 26px monospace";ctx.fillText("DIAGNOSIS",580,247);
+    ctx.fillStyle="#151515";ctx.font="900 53px Impact, Arial, sans-serif";
+    let y=wrapText(ctx,dx.title.toUpperCase(),580,312,425,57);
+    ctx.font="bold 29px Arial";y=wrapText(ctx,dx.count+" OF 6 SYMPTOMS",580,y+14,425,35);
+    for(let i=0;i<6;i++){ctx.fillStyle=i<dx.count?(i<2?"#a7df2c":i<4?"#f3cb49":"#e5483d"):"#d7d3c8";ctx.fillRect(580+i*71,y+6,59,23);ctx.strokeStyle="#151515";ctx.lineWidth=2;ctx.strokeRect(580+i*71,y+6,59,23);}
+    ctx.fillStyle="#151515";ctx.font="bold 29px Arial";wrapText(ctx,dx.text,580,y+75,425,35);
+    ctx.save();ctx.translate(100,785);ctx.rotate(-.035);ctx.strokeStyle="#d6382f";ctx.lineWidth=6;ctx.strokeRect(0,0,520,76);ctx.fillStyle="#d6382f";ctx.font="900 35px monospace";ctx.fillText("CERTIFIED BY DEGENS",20,49,480);ctx.restore();
+    ctx.fillStyle="#151515";ctx.font="bold 28px Arial";ctx.fillText("We weren't born stupid. The trenches did this to us.",70,930,940);
+    ctx.font="bold 28px monospace";ctx.fillText("$STUPID  /  GET DIAGNOSED",70,982,940);
+    ctx.font="24px monospace";ctx.fillText("egoshiftlabs.github.io/Bio-stupidity/",70,1023,940);
+    return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("PNG export failed")),"image/png"));
+  }
   if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(OFFICIAL_CA)) {
     document.getElementById("contractStatus").textContent = "Official contract published.";
     const caBox = document.getElementById("caBox");
